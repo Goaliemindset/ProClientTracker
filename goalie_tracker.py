@@ -81,9 +81,10 @@ HT_URL = "https://lscluster.hockeytech.com/feed/index.php"
 NHL = "https://api-web.nhle.com/v1"
 LIIGA = "https://liiga.fi/api/v2"
 UPCOMING = 5        # upcoming games shown per goalie
-RECENT = 10         # past games played kept per goalie (covers this week and last week)
-SCAN = 20           # how many of the team's most recent finished games to check for each goalie
-NCAA_LOOKBACK = 35  # days of past NCAA scoreboards to check
+RECENT = 40         # past games played kept per goalie (covers this month and last month)
+SCAN = 45           # how many of the team's most recent finished games to check for each goalie
+NCAA_LOOKBACK = 63  # days of past NCAA scoreboards to check (back to the start of last month)
+NEW_LOOKUPS = 250   # max new box scores fetched per run; anything left over is picked up on the next run
 ET = ZoneInfo("America/New_York")
 NCAA_API = "https://ncaa-api.henrygd.me"
 NCAA_DIV = {"NCAA D1": ("icehockey-men", "d1"), "NCAA D3": ("icehockey-men", "d3"), "NCAA Women": ("icehockey-women", "d1")}
@@ -109,6 +110,9 @@ def cached_goalies(league, gid, fn):
     """Goalie lines for a FINISHED game; remembered so each game is looked up once."""
     k = f"{'NCAAv2' if league == 'NCAA' else league}:{gid}"
     if k in CACHE["box"]: return CACHE["box"][k]
+    global NEW_LOOKUPS
+    if NEW_LOOKUPS <= 0: return []   # this run's budget is used up; fetched on a later run
+    NEW_LOOKUPS -= 1
     res = fn(gid)
     if res and not any("error" in x for x in res):
         CACHE["box"][k] = [{kk: v for kk, v in x.items() if kk != "raw"} for x in res]

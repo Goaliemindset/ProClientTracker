@@ -83,6 +83,13 @@ details{margin-top:6px}
 .wk .nm2{font:700 18px "Barlow Condensed",sans-serif;line-height:1.1}.wk .sub{color:var(--ash);font-size:12px}
 .wk tr.top1 td{background:rgba(227,38,43,.10)}.wk tr.top1 .rk{color:var(--red2);font-weight:700}
 .wk .sv{font-weight:700;color:#fff}
+.wk .exp{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px}
+.wk .exp:hover .nm2,.wk .exp:focus-visible .nm2{color:var(--red2)}
+.wk .exp:focus-visible{outline:2px solid var(--red2);outline-offset:3px;border-radius:3px}
+.wk .chev{width:7px;height:7px;flex:none;border-right:2px solid var(--red2);border-bottom:2px solid var(--red2);transform:rotate(-45deg);transition:transform .15s;margin-right:2px}
+.wk .exp[aria-expanded=true] .chev{transform:rotate(45deg)}
+.wk tr.log>td{background:#111;padding:4px 12px 12px;white-space:normal}
+.wk tr.log .gl{font-size:14px;max-width:640px}
 .yd{background:rgba(227,38,43,.10);border:1px solid rgba(227,38,43,.35);border-radius:4px;padding:7px 9px;font-size:14px;margin:8px 0;color:#eee}
 .yd b{color:#fff}.yd .res{font:700 15px "Barlow Condensed",sans-serif;letter-spacing:.5px;margin-right:6px}
 .yd .resW{color:var(--red2)}.yd .resL,.yd .resT{color:var(--ash)}
@@ -101,17 +108,21 @@ const statLine=s=>`${s.saves??"?"} saves on ${s.sa??"?"} shots, ${s.ga??"?"} aga
 let D,filter="All",league="";
 const LEAGUE_ORDER=["NHL","PWHL","AHL","ECHL","SPHL","Liiga","NCAA D1","NCAA D3","NCAA Women","OHL","QMJHL","WHL","USHL","BCHL","AJHL","SJHL","MJHL","OJHL","GOJHL"];
 let wkSort="svpct",wkBack=0;   // wkBack: 0 = this week, 1 = last week
+let moSort="svpct",moBack=0,moOpen=new Set();   // moBack: 0 = this month, 1 = last month; moOpen: goalies whose game log is expanded
 const isoDay=n=>new Date(Date.now()-n*864e5).toLocaleDateString("en-CA",{timeZone:"America/New_York"});
 const fmtDay=d=>new Date(d+"T12:00").toLocaleDateString([],{month:"short",day:"numeric"});
 // Goalies of the Week runs Monday to Sunday (Eastern time) and starts fresh every Monday.
 function weekRange(back0=wkBack){const t=isoDay(0),dow=new Date(t+"T12:00:00Z").getUTCDay(),back=(dow+6)%7;
  const shift=(d,n)=>{const x=new Date(d+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
  const mon=shift(t,-back-7*back0);return [mon,shift(mon,6)]}
-function weekRows(ps){const [lo,hi]=weekRange();
- return ps.map(p=>{const gs=(p.recent||[]).filter(r=>r.date>=lo&&r.date<=hi);if(!gs.length)return null;
+// Goalies of the Month runs from the 1st to the last day of the month (Eastern time).
+function monthRange(b=moBack){const t=isoDay(0),first=new Date(Date.UTC(+t.slice(0,4),+t.slice(5,7)-1-b,1)),
+ last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0));return [first.toISOString().slice(0,10),last.toISOString().slice(0,10)]}
+function weekRows(ps,[lo,hi]=weekRange()){
+ return ps.map(p=>{const gs=(p.recent||[]).filter(r=>r.date>=lo&&r.date<=hi).sort((a,b)=>a.date<b.date?-1:1);if(!gs.length)return null;
   let w=0,l=0,t=0,sv=0,sa=0,ga=0,so=0;gs.forEach(r=>{if(r.result=="W")w++;else if(r.result=="L")l++;else if(r.result=="T")t++;
    if(r.stats){sv+=r.stats.saves||0;sa+=r.stats.sa||0;ga+=r.stats.ga||0;if(r.stats.shutout)so++}});
-  return {p,gp:gs.length,w,l,t,sv,sa,ga,so,pct:sa?sv/sa:null,gaa:ga/gs.length}}).filter(Boolean)}
+  return {p,gs,gp:gs.length,w,l,t,sv,sa,ga,so,pct:sa?sv/sa:null,gaa:ga/gs.length}}).filter(Boolean)}
 const WK_SORT={svpct:(a,b)=>(b.pct??-1)-(a.pct??-1)||b.sv-a.sv,w:(a,b)=>b.w-a.w||(b.pct??-1)-(a.pct??-1),ga:(a,b)=>a.gaa-b.gaa||(b.pct??-1)-(a.pct??-1),sv:(a,b)=>b.sv-a.sv,gp:(a,b)=>b.gp-a.gp||(b.pct??-1)-(a.pct??-1)};
 function weekTable(ps){const rows=weekRows(ps).sort(WK_SORT[wkSort]);
  const th=(k,label,n)=>`<th class="${n?"n ":""}${wkSort==k?"on":""}" aria-sort="${wkSort==k?"descending":"none"}"><button data-s="${k}">${label}</button></th>`;
@@ -121,6 +132,17 @@ function weekTable(ps){const rows=weekRows(ps).sort(WK_SORT[wkSort]);
  return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L",1)}${th("svpct","SV%",1)}${th("ga","GA / game",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
   rows.map((r,i)=>`<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`).join("")
  }</tbody></table></div>`}
+function monthTable(ps){const rng=monthRange(),rows=weekRows(ps,rng).sort(WK_SORT[moSort]);
+ const th=(k,label,n)=>`<th class="${n?"n ":""}${moSort==k?"on":""}" aria-sort="${moSort==k?"descending":"none"}"><button data-s="${k}">${label}</button></th>`;
+ const seg=`<div class="wk-seg" role="group" aria-label="Which month">${["This month","Last month"].map((l,i)=>`<button data-mo="${i}" aria-pressed="${moBack==i}">${l}</button>`).join("")}</div>`;
+ const mName=new Date(rng[0]+"T12:00").toLocaleDateString([],{month:"long",year:"numeric"});
+ const head=`<div class="wk-head"><h2>Goalies of the Month</h2>${seg}<span class="rng">${mName} · click a column to sort, click a goalie to see every game</span></div>`;
+ if(!rows.length)return head+`<p>${moBack?"None of your clients played last month.":"None of your clients have played yet this month. The month resets on the 1st."}</p>`;
+ return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L",1)}${th("svpct","SV%",1)}${th("ga","GA / game",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
+  rows.map((r,i)=>{const key=r.p.league+"|"+r.p.name,open=moOpen.has(key);
+   return `<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><button class="exp" data-k="${esc(key)}" aria-expanded="${open}"><span class="chev" aria-hidden="true"></span>${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></button></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`+
+   (open?`<tr class="log"><td></td><td colspan="7">${gameTable(r.gs)}</td></tr>`:"")}).join("")
+ }</tbody></table></div>`}
 const TODAY_ST=["in_net","live_unknown","scheduled","played","result_only","not_playing"];
 const logoAlts=u=>{const m=String(u||"").match(/^(.*\/logos\/)(\d+)\.png$/);return m?[m[1]+"50x50/"+m[2]+".png",m[1]+m[2]+".jpg",m[1]+m[2]+".gif"]:[]};
 function nextLogo(i){const a=(i.dataset.alts||"").split("|").filter(Boolean);if(a.length){i.src=a.shift();i.dataset.alts=a.join("|")}else i.parentNode.remove()}
@@ -129,9 +151,10 @@ function summary(r){let w=0,l=0,t=0,sv=0,sa=0,so=0;
  r.forEach(g=>{if(g.result=="W")w++;else if(g.result=="L")l++;else if(g.result=="T")t++;
   if(g.stats){sv+=g.stats.saves||0;sa+=g.stats.sa||0;if(g.stats.shutout)so++}});
  return `<b>${w}-${l}${t?"-"+t:""}</b>${sa?`, ${(sv/sa).toFixed(3).replace(/^0/,"")} SV%`:""}${so?`, ${so} SO`:""}`}
-const pastTable=r0=>{const r=r0.slice(0,5);return `<details class="past"><summary>Last ${r.length} game${r.length>1?"s":""} played: ${summary(r)}</summary><table class="gl"><thead><tr><th>Date</th><th>Opp</th><th>Result</th><th class="num">Saves</th><th class="num">SV%</th></tr></thead><tbody>${
+const gameTable=r=>`<table class="gl"><thead><tr><th>Date</th><th>Opp</th><th>Result</th><th class="num">Saves</th><th class="num">SV%</th></tr></thead><tbody>${
  r.map(g=>`<tr><td>${esc(shortDate(g.date))}</td><td class="opp">${esc(g.ha)} ${esc(g.opp)}</td><td class="r r${esc(g.result||"")}">${esc(g.result||"–")} ${esc(g.score||"")}</td><td class="num">${g.stats?`${g.stats.saves??"?"}/${g.stats.sa??"?"}`:"–"}</td><td class="num">${g.stats?.svpct?esc(g.stats.svpct)+(g.stats.shutout?" SO":""):"–"}</td></tr>`).join("")
-}</tbody></table></details>`};
+}</tbody></table>`;
+const pastTable=r0=>{const r=r0.slice(0,5);return `<details class="past"><summary>Last ${r.length} game${r.length>1?"s":""} played: ${summary(r)}</summary>${gameTable(r)}</details>`};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const yday=()=>new Date(Date.now()-864e5).toLocaleDateString("en-CA",{timeZone:"America/New_York"});
 const ydGame=p=>(p.recent||[]).find(r=>r.date==yday());
@@ -141,7 +164,7 @@ function render(){
  const leagues=[...new Set(D.players.map(p=>p.league))].sort((a,b)=>rank(a)-rank(b));
  const Y=filter=="Yesterday";
  if(league&&!leagues.includes(league))league="";
- f.innerHTML=["All","Live now","Today","Yesterday","This week"].map(l=>`<button aria-pressed="${l==filter}" data-l="${l}">${l}</button>`).join("")+
+ f.innerHTML=["All","Live now","Today","Yesterday","This week","This month"].map(l=>`<button aria-pressed="${l==filter}" data-l="${l}">${l}</button>`).join("")+
   `<span class="sel"><select id="lg" aria-label="League" class="${league?"on":""}"><option value="">All leagues</option>${leagues.map(l=>`<option value="${esc(l)}"${l==league?" selected":""}>${esc(l)}</option>`).join("")}</select></span>`;
  f.querySelectorAll("button").forEach(b=>b.onclick=()=>{filter=b.dataset.l;render()});
  lg.onchange=e=>{league=e.target.value;render()};
@@ -152,9 +175,13 @@ function render(){
  if(filter=="This week"){m.innerHTML=weekTable(league?D.players.filter(p=>p.league==league):D.players);
   m.querySelectorAll(".wk th button").forEach(b=>b.onclick=()=>{wkSort=b.dataset.s;render()});
   m.querySelectorAll(".wk-seg button").forEach(b=>b.onclick=()=>{wkBack=+b.dataset.w;render()});}
+ if(filter=="This month"){m.innerHTML=monthTable(league?D.players.filter(p=>p.league==league):D.players);
+  m.querySelectorAll(".wk th button").forEach(b=>b.onclick=()=>{moSort=b.dataset.s;render()});
+  m.querySelectorAll(".wk-seg button").forEach(b=>b.onclick=()=>{moBack=+b.dataset.mo;render()});
+  m.querySelectorAll(".wk .exp").forEach(b=>b.onclick=()=>{const k=b.dataset.k;moOpen.has(k)?moOpen.delete(k):moOpen.add(k);render();m.querySelector(`.exp[data-k="${CSS.escape(k)}"]`)?.focus()});}
  meta.innerHTML=`<b>${nIn} in net now</b> · ${nT} with games today · ${nY} played yesterday<br>Updated ${new Date(D.updated).toLocaleString()}`;
  let html="";
- if(filter=="This week")return;
+ if(filter=="This week"||filter=="This month")return;
  for(const lg of leagues){const g=ps.filter(p=>p.league==lg).sort((a,b)=>ORDER[a.status]-ORDER[b.status]);if(!g.length)continue;
   html+=`<h2>${lg}</h2><div class="grid">`+g.map(p=>{const r=Y?ydGame(p):null;return `<div class="card ${r?"played "+(r.result||""):p.status+" "+(p.result||"")}"><div class="top"><div class="who">${p.logo?`<span class="tl"><img src="${esc(p.logo)}" data-alts="${esc(logoAlts(p.logo).join("|"))}" alt="${esc(p.team)} logo" loading="lazy" onerror="nextLogo(this)"></span>`:""}<div><div class="nm">${esc(p.name)}</div><div class="tm">${esc(p.team)}</div>${p.also?`<div class="tm" style="font-size:12px">Also tracking: ${esc(p.also)}</div>`:""}</div></div><span class="badge">${r?({W:"Win",L:"Loss",T:"Tie"}[r.result]||"Played"):badge(p)}</span></div>
   ${r?ydLine(r):""}<div class="det">${esc(p.detail)}</div>${p.stats?`<div class="det">${statLine(p.stats)}</div>`:""}${p.recent?.length?pastTable(p.recent):""}${p.upcoming?.length?`<details><summary>Next ${p.upcoming.length} games</summary><ul>${p.upcoming.map(u=>`<li>${esc(u.date)}: ${esc(u.away)} at ${esc(u.home)}</li>`).join("")}</ul></details>`:""}</div>`}).join("")+`</div>`;}
