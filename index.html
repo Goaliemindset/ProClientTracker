@@ -83,7 +83,7 @@ details{margin-top:6px}
 .wk .nm2{font:700 18px "Barlow Condensed",sans-serif;line-height:1.1}.wk .sub{color:var(--ash);font-size:12px}
 .wk tr.top1 td{background:rgba(227,38,43,.10)}.wk tr.top1 .rk{color:var(--red2);font-weight:700}
 .wk .sv{font-weight:700;color:#fff}
-.wk .exp{all:unset;cursor:pointer;display:flex;align-items:center;gap:10px}
+.wk .exp{all:unset;cursor:pointer;display:flex;align-items:center;gap:8px}
 .wk .exp img{width:28px;height:28px;object-fit:contain;flex:none}
 .wk .exp:hover .nm2,.wk .exp:focus-visible .nm2{color:var(--red2)}
 .wk .exp:focus-visible{outline:2px solid var(--red2);outline-offset:3px;border-radius:3px}
@@ -141,7 +141,7 @@ function monthTable(ps){const rng=monthRange(),rows=weekRows(ps,rng).sort(WK_SOR
  if(!rows.length)return head+`<p>${moBack?"None of your clients played last month.":"None of your clients have played yet this month. The month resets on the 1st."}</p>`;
  return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L",1)}${th("svpct","SV%",1)}${th("ga","GA / game",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
   rows.map((r,i)=>{const key=r.p.league+"|"+r.p.name,open=moOpen.has(key);
-   return `<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><button class="exp" data-k="${esc(key)}" aria-expanded="${open}"><span class="chev" aria-hidden="true"></span>${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></button></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`+
+   return `<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><button class="exp" data-k="${esc(key)}" aria-expanded="${open}"><span class="chev" aria-hidden="true"></span><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></button></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`+
    (open?`<tr class="log"><td></td><td colspan="7">${gameTable(r.gs)}</td></tr>`:"")}).join("")
  }</tbody></table></div>`}
 const TODAY_ST=["in_net","live_unknown","scheduled","played","result_only","not_playing"];
