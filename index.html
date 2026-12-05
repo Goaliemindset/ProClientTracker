@@ -36,7 +36,7 @@ h2{font:800 26px "Barlow Condensed",sans-serif;text-transform:uppercase;letter-s
 .card.in_net{border-left-color:var(--red2);box-shadow:0 0 0 1px var(--red),0 0 22px rgba(227,38,43,.35)}
 .card.scheduled{border-left-color:var(--red)}
 .card.played{border-left-color:#fff}
-.card.played.L{border-left-color:#555}
+.card.played.L,.card.played.OTL{border-left-color:#555}
 .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .who{display:flex;align-items:center;gap:10px;min-width:0}
 .tl{width:42px;height:42px;flex:none;display:grid;place-items:center}
@@ -46,7 +46,7 @@ h2{font:800 26px "Barlow Condensed",sans-serif;text-transform:uppercase;letter-s
 .in_net .badge{background:var(--red2);color:#fff;animation:pulse 1.6s infinite}
 .scheduled .badge{background:transparent;color:var(--red2);box-shadow:inset 0 0 0 1.5px var(--red)}
 .played .badge{background:#fff;color:#0a0a0a}
-.card.L .badge{background:#444!important;color:#ddd!important}
+.card.L .badge,.card.OTL .badge{background:#444!important;color:#ddd!important}
 .error .badge,.unsupported .badge{background:var(--deep);color:#fff}
 @keyframes pulse{50%{box-shadow:0 0 0 6px rgba(255,59,64,0)}0%{box-shadow:0 0 0 0 rgba(255,59,64,.6)}}
 .det{font-size:14px;margin:6px 0;color:#ddd}
@@ -61,7 +61,7 @@ details{margin-top:6px}
 .gl th{color:var(--ash);font-weight:600;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
 .gl td.opp{white-space:normal}
 .gl .r{font-weight:700}.gl .rW{color:#fff}.gl .rW::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--red2);margin-right:5px;vertical-align:middle}
-.gl .rL,.gl .rT{color:var(--ash)}
+.gl .rL,.gl .rT,.gl .rOTL,.gl .rND{color:var(--ash)}
 .gl .num{text-align:right}
 .wk-head{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;justify-content:space-between;margin:20px 0 10px}
 .wk-head h2{margin:0;border:0;padding:0}
@@ -93,7 +93,7 @@ details{margin-top:6px}
 .wk tr.log .gl{font-size:14px;max-width:640px}
 .yd{background:rgba(227,38,43,.10);border:1px solid rgba(227,38,43,.35);border-radius:4px;padding:7px 9px;font-size:14px;margin:8px 0;color:#eee}
 .yd b{color:#fff}.yd .res{font:700 15px "Barlow Condensed",sans-serif;letter-spacing:.5px;margin-right:6px}
-.yd .resW{color:var(--red2)}.yd .resL,.yd .resT{color:var(--ash)}
+.yd .resW{color:var(--red2)}.yd .resL,.yd .resT,.yd .resOTL,.yd .resND{color:var(--ash)}
 code{background:#222;padding:1px 5px;border-radius:3px}
 .err{background:var(--card);border:1px solid var(--red);padding:16px;border-radius:6px}
 @media(max-width:560px){h1{font-size:32px}h1 span{font-size:20px}.logo{height:64px}#meta{text-align:left}}
@@ -104,7 +104,7 @@ code{background:#222;padding:1px 5px;border-radius:3px}
 <script>
 const LABEL={in_net:"In net",scheduled:"Game today",played:"Played today",not_playing:"Not playing",result_only:"Final",no_game:"No game",live_unknown:"Game on",unsupported:"No feed",error:"Feed error"};
 const ORDER={in_net:0,live_unknown:1,scheduled:2,played:3,result_only:4,not_playing:5,no_game:6,unsupported:7,error:8};
-const badge=p=>p.status=="played"&&p.result?({W:"Win",L:"Loss",T:"Tie"}[p.result]||"Played"):(LABEL[p.status]||p.status);
+const badge=p=>p.status=="played"&&p.result?({W:"Win",L:"Loss",OTL:"OT loss",T:"Tie",ND:"No decision"}[p.result]||"Played"):(LABEL[p.status]||p.status);
 const statLine=s=>`${s.saves??"?"} saves on ${s.sa??"?"} shots, ${s.ga??"?"} against${s.svpct?`, ${s.svpct} SV%`:""}${s.shutout?", shutout":""}`;
 let D,filter="All",league="";
 const LEAGUE_ORDER=["NHL","PWHL","AHL","ECHL","SPHL","Liiga","NCAA D1","NCAA D3","NCAA Women","OHL","QMJHL","WHL","USHL","BCHL","AJHL","SJHL","MJHL","OJHL","GOJHL"];
@@ -121,17 +121,19 @@ function monthRange(b=moBack){const t=isoDay(0),first=new Date(Date.UTC(+t.slice
  last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0));return [first.toISOString().slice(0,10),last.toISOString().slice(0,10)]}
 function weekRows(ps,[lo,hi]=weekRange()){
  return ps.map(p=>{const gs=(p.recent||[]).filter(r=>r.date>=lo&&r.date<=hi).sort((a,b)=>a.date<b.date?-1:1);if(!gs.length)return null;
-  let w=0,l=0,t=0,sv=0,sa=0,ga=0,so=0;gs.forEach(r=>{if(r.result=="W")w++;else if(r.result=="L")l++;else if(r.result=="T")t++;
-   if(r.stats){sv+=r.stats.saves||0;sa+=r.stats.sa||0;ga+=r.stats.ga||0;if(r.stats.shutout)so++}});
-  return {p,gs,gp:gs.length,w,l,t,sv,sa,ga,so,pct:sa?sv/sa:null,gaa:ga/gs.length}}).filter(Boolean)}
+  let w=0,l=0,t=0,sv=0,sa=0,ga=0,so=0,min=0,allMin=true;gs.forEach(r=>{if(r.result=="W")w++;else if(r.result=="L")l++;else if(r.result=="T"||r.result=="OTL")t++;
+   if(r.stats){sv+=r.stats.saves||0;sa+=r.stats.sa||0;ga+=r.stats.ga||0;if(r.stats.shutout)so++}
+   if(r.stats&&r.stats.min>0)min+=r.stats.min;else allMin=false});
+  // GAA = goals against x 60 / minutes played; leagues that don't publish minutes fall back to goals against per game
+  return {p,gs,gp:gs.length,w,l,t,sv,sa,ga,so,pct:sa?sv/sa:null,gaa:allMin&&min?ga*60/min:ga/gs.length}}).filter(Boolean)}
 const WK_SORT={svpct:(a,b)=>(b.pct??-1)-(a.pct??-1)||b.sv-a.sv,w:(a,b)=>b.w-a.w||(b.pct??-1)-(a.pct??-1),ga:(a,b)=>a.gaa-b.gaa||(b.pct??-1)-(a.pct??-1),sv:(a,b)=>b.sv-a.sv,gp:(a,b)=>b.gp-a.gp||(b.pct??-1)-(a.pct??-1)};
 function weekTable(ps){const rows=weekRows(ps).sort(WK_SORT[wkSort]);
  const th=(k,label,n)=>`<th class="${n?"n ":""}${wkSort==k?"on":""}" aria-sort="${wkSort==k?"descending":"none"}"><button data-s="${k}">${label}</button></th>`;
  const seg=`<div class="wk-seg" role="group" aria-label="Which week">${["This week","Last week"].map((l,i)=>`<button data-w="${i}" aria-pressed="${wkBack==i}">${l}</button>`).join("")}</div>`;
  const head=`<div class="wk-head"><h2>Goalies of the Week</h2>${seg}<span class="rng">${fmtDay(weekRange()[0])} – ${fmtDay(weekRange()[1])} (Mon–Sun) · click a column to sort</span></div>`;
  if(!rows.length)return head+`<p>${wkBack?"None of your clients played last week.":"None of your clients have played yet this week. The week resets every Monday."}</p>`;
- return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L",1)}${th("svpct","SV%",1)}${th("ga","GA / game",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
-  rows.map((r,i)=>`<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`).join("")
+ return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L-OT",1)}${th("svpct","SV%",1)}${th("ga","GAA",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
+  rows.map((r,i)=>`<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}-${r.t}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`).join("")
  }</tbody></table></div>`}
 function monthTable(ps){const rng=monthRange(),rows=weekRows(ps,rng).sort(WK_SORT[moSort]);
  const th=(k,label,n)=>`<th class="${n?"n ":""}${moSort==k?"on":""}" aria-sort="${moSort==k?"descending":"none"}"><button data-s="${k}">${label}</button></th>`;
@@ -139,9 +141,9 @@ function monthTable(ps){const rng=monthRange(),rows=weekRows(ps,rng).sort(WK_SOR
  const mName=new Date(rng[0]+"T12:00").toLocaleDateString([],{month:"long",year:"numeric"});
  const head=`<div class="wk-head"><h2>Goalies of the Month</h2>${seg}<span class="rng">${mName} · click a column to sort, click a goalie to see every game</span></div>`;
  if(!rows.length)return head+`<p>${moBack?"None of your clients played last month.":"None of your clients have played yet this month. The month resets on the 1st."}</p>`;
- return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L",1)}${th("svpct","SV%",1)}${th("ga","GA / game",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
+ return head+`<div class="wk-wrap"><table class="wk"><thead><tr><th class="rk">#</th><th>Goalie</th>${th("gp","GP",1)}${th("w","W-L-OT",1)}${th("svpct","SV%",1)}${th("ga","GAA",1)}${th("sv","Saves / shots",1)}<th class="n">SO</th></tr></thead><tbody>${
   rows.map((r,i)=>{const key=r.p.league+"|"+r.p.name,open=moOpen.has(key);
-   return `<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><button class="exp" data-k="${esc(key)}" aria-expanded="${open}"><span class="chev" aria-hidden="true"></span><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></button></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}${r.t?"-"+r.t:""}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`+
+   return `<tr class="${i==0?"top1":""}"><td class="rk">${i+1}</td><td><button class="exp" data-k="${esc(key)}" aria-expanded="${open}"><span class="chev" aria-hidden="true"></span><div class="who">${r.p.logo?`<img src="${esc(r.p.logo)}" alt="" loading="lazy" onerror="this.remove()">`:""}<div><div class="nm2">${esc(r.p.name)}</div><div class="sub">${esc(r.p.team)} · ${esc(r.p.league)}</div></div></div></button></td><td class="n">${r.gp}</td><td class="n">${r.w}-${r.l}-${r.t}</td><td class="n sv">${r.pct!=null?r.pct.toFixed(3).replace(/^0/,""):"–"}</td><td class="n">${r.gaa.toFixed(2)} <span class="sub">(${r.ga})</span></td><td class="n">${r.sa?`${r.sv} / ${r.sa}`:"–"}</td><td class="n">${r.so||""}</td></tr>`+
    (open?`<tr class="log"><td></td><td colspan="7">${gameTable(r.gs)}</td></tr>`:"")}).join("")
  }</tbody></table></div>`}
 const TODAY_ST=["in_net","live_unknown","scheduled","played","result_only","not_playing"];
@@ -149,7 +151,7 @@ const logoAlts=u=>{const m=String(u||"").match(/^(.*\/logos\/)(\d+)\.png$/);retu
 function nextLogo(i){const a=(i.dataset.alts||"").split("|").filter(Boolean);if(a.length){i.src=a.shift();i.dataset.alts=a.join("|")}else i.parentNode.remove()}
 const shortDate=d=>{try{return new Date(d+"T12:00").toLocaleDateString([],{month:"short",day:"numeric"})}catch(e){return d}};
 function summary(r){let w=0,l=0,t=0,sv=0,sa=0,so=0;
- r.forEach(g=>{if(g.result=="W")w++;else if(g.result=="L")l++;else if(g.result=="T")t++;
+ r.forEach(g=>{if(g.result=="W")w++;else if(g.result=="L")l++;else if(g.result=="T"||g.result=="OTL")t++;
   if(g.stats){sv+=g.stats.saves||0;sa+=g.stats.sa||0;if(g.stats.shutout)so++}});
  return `<b>${w}-${l}${t?"-"+t:""}</b>${sa?`, ${(sv/sa).toFixed(3).replace(/^0/,"")} SV%`:""}${so?`, ${so} SO`:""}`}
 const gameTable=r=>`<table class="gl"><thead><tr><th>Date</th><th>Opp</th><th>Result</th><th class="num">Saves</th><th class="num">SV%</th></tr></thead><tbody>${
@@ -159,7 +161,7 @@ const pastTable=r0=>{const r=r0.slice(0,5);return `<details class="past"><summar
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const yday=()=>new Date(Date.now()-864e5).toLocaleDateString("en-CA",{timeZone:"America/New_York"});
 const ydGame=p=>(p.recent||[]).find(r=>r.date==yday());
-const ydLine=r=>`<div class="yd"><span class="res res${esc(r.result||"")}">${esc({W:"WIN",L:"LOSS",T:"TIE"}[r.result]||"PLAYED")} ${esc(r.score||"")}</span>${esc(r.ha)} ${esc(r.opp)}${r.stats?`<br><b>${r.stats.saves??"?"}</b> saves on ${r.stats.sa??"?"} shots, ${r.stats.ga??"?"} against${r.stats.svpct?`, <b>${esc(r.stats.svpct)}</b> SV%`:""}${r.stats.shutout?", <b>shutout</b>":""}`:""}</div>`;
+const ydLine=r=>`<div class="yd"><span class="res res${esc(r.result||"")}">${esc({W:"WIN",L:"LOSS",OTL:"OT LOSS",T:"TIE",ND:"NO DECISION"}[r.result]||"PLAYED")} ${esc(r.score||"")}</span>${esc(r.ha)} ${esc(r.opp)}${r.stats?`<br><b>${r.stats.saves??"?"}</b> saves on ${r.stats.sa??"?"} shots, ${r.stats.ga??"?"} against${r.stats.svpct?`, <b>${esc(r.stats.svpct)}</b> SV%`:""}${r.stats.shutout?", <b>shutout</b>":""}`:""}</div>`;
 function render(){
  const rank=l=>{const i=LEAGUE_ORDER.indexOf(l);return i<0?99:i};
  const leagues=[...new Set(D.players.map(p=>p.league))].sort((a,b)=>rank(a)-rank(b));

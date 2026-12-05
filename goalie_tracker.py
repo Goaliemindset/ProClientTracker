@@ -50,11 +50,13 @@ ROSTER = {
          ("James Meredith","Mississauga Chargers","Chargers")],
  "GOJHL":[("Brogan Colquhoun","St. Marys Lincolns","Lincolns"),("Gio Scally","Strathroy Rockets","Strathroy Rockets")],
 }
-# Goalies who can move between two teams (e.g. an AHL contract assigned to the ECHL affiliate).
-# The tracker watches these extra teams too and shows whichever one he is playing for.
+# Goalies who play (or played this season) for more than one team: recalls, reassignments, trades.
+# The tracker watches every team listed, counts his games for all of them in the week/month stats,
+# and shows the team he played for most recently. When a client moves teams, add the new team here.
 ALSO_TRACK = {
  "Logan Terness": [("AHL", "Coachella Valley Firebirds", "Firebirds")],
- "Arvid Söderblom": [("AHL", "Hartford Wolf Pack", "Wolf Pack")],
+ "Arvid Söderblom": [("AHL", "Hartford Wolf Pack", "Wolf Pack"),
+                     ("NHL", "Chicago Blackhawks", "CHI"), ("AHL", "Rockford IceHogs", "IceHogs")],   # earlier teams this season
  "Nathaniel Day": [("AHL", "Bakersfield Condors", "Condors")],
 }
 # HockeyTech public feed keys (the ones each league's own website uses). Where two keys are known,
@@ -82,7 +84,8 @@ UPCOMING = 5        # upcoming games shown per goalie
 RECENT = 40         # past games played kept per goalie (covers this month and last month)
 SCAN = 45           # how many of the team's most recent finished games to check for each goalie
 NCAA_LOOKBACK = 63  # days of past NCAA scoreboards to check (back to the start of last month)
-NEW_LOOKUPS = 250   # max new box scores fetched per run; anything left over is picked up on the next run
+NEW_LOOKUPS = 300   # max box scores fetched per run; anything left over is picked up on the next run
+BOX_VERSION = 3     # bump when the saved box-score details change; older saved games are re-read over the next runs
 ET = ZoneInfo("America/New_York")
 NCAA_API = "https://ncaa-api.henrygd.me"
 NCAA_DIV = {"NCAA D1": ("icehockey-men", "d1"), "NCAA D3": ("icehockey-men", "d3"), "NCAA Women": ("icehockey-women", "d1")}
@@ -107,14 +110,16 @@ def save_cache():
 def cached_goalies(league, gid, fn):
     """Goalie lines for a FINISHED game; remembered so each game is looked up once."""
     k = f"{'NCAAv2' if league == 'NCAA' else league}:{gid}"
-    if k in CACHE["box"]: return CACHE["box"][k]
+    old = CACHE["box"].get(k)
+    if old is not None and all(x.get("v") == BOX_VERSION for x in old): return old
     global NEW_LOOKUPS
-    if NEW_LOOKUPS <= 0: return []   # this run's budget is used up; fetched on a later run
+    if NEW_LOOKUPS <= 0: return old or []   # this run's budget is used up; (re)fetched on a later run
     NEW_LOOKUPS -= 1
     res = fn(gid)
     if res and not any("error" in x for x in res):
-        CACHE["box"][k] = [{kk: v for kk, v in x.items() if kk != "raw"} for x in res]
-    return res
+        CACHE["box"][k] = [{**{kk: v for kk, v in x.items() if kk != "raw"}, "v": BOX_VERSION} for x in res]
+        return CACHE["box"][k]
+    return old or res
 
 # ---------- team logos: saved locally once, with the white background around the edges removed ----------
 LOGO_DIR = "logos"
@@ -250,13 +255,20 @@ def ht_goalies(league, gid, cache):
     try:
         d = ht_json(league, feed="statviewfeed", view="gameSummary", game_id=gid)
         for side in ("homeTeam", "visitingTeam"):
+            log = (d.get(side, {}) or {}).get("goalieLog")   # who got the W / L / OTL, per goalie
+            dec = {}
+            for e in log or []:
+                i = (e.get("info") or {}).get("id")
+                if i is not None and e.get("result"): dec[str(i)] = e["result"]
             for gl in (d.get(side, {}) or {}).get("goalies", []) or []:
                 info = gl.get("info", {}); st = gl.get("stats", {}) or {}
                 nm = f'{info.get("firstName","")} {info.get("lastName","")}'.strip()
                 toi = str(st.get("timeOnIce") or st.get("toi") or "0")
-                res.append(dict(name=nm, played=bool(toi.strip("0:") ) or str(st.get("shotsAgainst","0")) not in ("0","", "None"),
-                                started=truthy(gl.get("starting")) or truthy(info.get("starting")),
-                                stats=mk_stats(first(st, ("saves",)), first(st, ("shotsAgainst",)), first(st, ("goalsAgainst",))), raw=gl, side=side))
+                x = dict(name=nm, played=bool(toi.strip("0:") ) or str(st.get("shotsAgainst","0")) not in ("0","", "None"),
+                         started=truthy(gl.get("starting")) or truthy(info.get("starting")),
+                         stats=mk_stats(first(st, ("saves",)), first(st, ("shotsAgainst",)), first(st, ("goalsAgainst",)), toi), raw=gl, side=side)
+                if isinstance(log, list) and log: x["decision"] = dec.get(str(info.get("id")), "")   # "" = no decision
+                res.append(x)
     except Exception as e:
         res = [dict(error=str(e))]
     for sd in ("homeTeam", "visitingTeam"):  # a team with just one listed goalie: he is the one in net
@@ -290,7 +302,8 @@ def nhl_goalies(gid):
     try:
         b = get(f"{NHL}/gamecenter/{gid}/boxscore").json()["playerByGameStats"]
         return [dict(name=g["name"]["default"], played=g.get("toi","00:00") != "00:00", started=bool(g.get("starter")),
-                     decision=g.get("decision"), raw=g, stats=mk_stats(g.get("saves"), g.get("shotsAgainst"), g.get("goalsAgainst")))
+                     decision=g.get("decision") or "", raw=g,
+                     stats=mk_stats(g.get("saves"), g.get("shotsAgainst"), g.get("goalsAgainst"), g.get("toi")))
                 for side in ("homeTeam","awayTeam") for g in b[side].get("goalies",[])]
     except Exception as e:
         return [dict(error=str(e))]
@@ -311,15 +324,15 @@ def _num(x):
         return float(x)
     except Exception: return None
 
-def mk_stats(saves, sa, ga):
-    saves, sa, ga = _num(saves), _num(sa), _num(ga)
+def mk_stats(saves, sa, ga, mins=None):
+    saves, sa, ga, mins = _num(saves), _num(sa), _num(ga), _num(mins)
     if sa is None and saves is not None and ga is not None: sa = saves + ga
     if saves is None and sa is not None and ga is not None: saves = sa - ga
     if saves is None and sa is None and ga is None: return None
     pct = round(saves / sa, 3) if sa and saves is not None else None
     f = lambda v: None if v is None else int(v)
     return dict(saves=f(saves), sa=f(sa), ga=f(ga), svpct=(f"{pct:.3f}".lstrip("0") if pct is not None else None),
-                shutout=bool(ga == 0 and sa))
+                shutout=bool(ga == 0 and sa), min=(round(mins, 2) if mins else None))
 
 # ---------------- NCAA D1 / D3 (NCAA.com data via ncaa-api.henrygd.me) ----------------
 def ncaa_league(league, players):
@@ -371,7 +384,7 @@ def ncaa_goalies(gid):
             for p in tb.get("playerStats", []):
                 mins = _num(p.get("goalieMinutes"))
                 if str(p.get("position", "")).upper() not in ("G", "GK") and not mins: continue  # skaters
-                stats = mk_stats(p.get("saves"), None, p.get("goalsAllowed"))
+                stats = mk_stats(p.get("saves"), None, p.get("goalsAllowed"), mins)
                 played = (mins > 0) if mins is not None else bool(stats and (stats["saves"] or stats["ga"]))
                 res.append(dict(name=f'{p.get("firstName","")} {p.get("lastName","")}'.strip(), played=played,
                                 started=p.get("starter") is True, stats=stats if played else None, raw=p))
@@ -432,7 +445,7 @@ def liiga_goalies(season, gid):
                 starter = p.get("line") == 1
                 played = (s["toi"] > 0 or s["saves"] > 0 or s["ga"] > 0) if s else starter
                 res.append(dict(name=f'{p.get("firstName","")} {p.get("lastName","")}'.strip(), played=played, started=starter,
-                                stats=mk_stats(s["saves"], None, s["ga"]) if (s and played) else None))
+                                stats=mk_stats(s["saves"], None, s["ga"], s["toi"] / 60 if s["toi"] > 200 else s["toi"]) if (s and played) else None))
         return res
     except Exception as e:
         return [dict(error=str(e))]
@@ -453,13 +466,25 @@ def find_me(gs, name):
         cands = [x for x in cands if norm(x.get("name")).startswith(first_name[:3])] or cands
     return cands[0] if cands else None
 
-def game_result(g, side, me):
+DECISION = {"W": "W", "L": "L", "T": "T", "O": "OTL", "OT": "OTL", "OTL": "OTL", "SOL": "OTL", "SO": "OTL"}
+
+def game_result(g, side, me, gs=None):
+    """The goalie's own decision: W, L, OTL (overtime/shootout loss), T, or ND (played but no decision)."""
     try:
         h, a = int(g["hs"]), int(g["as_"]); m, o = (h, a) if side == "home" else (a, h)
         res = "W" if m > o else "L" if m < o else "T"; score = f"{m}-{o}"
     except Exception: res, score = None, None
-    dec = {"W":"W","L":"L","O":"L","OTL":"L"}.get(str((me or {}).get("decision") or "").upper())
-    return dec or res, score
+    if me and "decision" in me:   # the league publishes goalie decisions
+        return DECISION.get(str(me["decision"] or "").upper(), "ND"), score
+    # no published decision: the team result goes to the starter; a goalie who came in as relief gets none
+    if me and not me.get("started") and any(x.get("started") for x in (gs or []) if x is not me):
+        return "ND", score
+    return res, score
+
+def credit(stats, res):
+    """A shutout only counts when he got the win (or tie), not for a scoreless relief appearance."""
+    if stats and stats.get("shutout") and res not in ("W", "T"): stats = {**stats, "shutout": False}
+    return stats
 
 def past_games(league, name, match, games, goalies_fn, today):
     """The goalie's most recent finished games where he actually played, newest first."""
@@ -467,12 +492,13 @@ def past_games(league, name, match, games, goalies_fn, today):
     out = []
     for g in reversed(finished):
         if len(out) >= RECENT: break
-        me = find_me(cached_goalies(league, g["id"], goalies_fn), name)
+        gs = cached_goalies(league, g["id"], goalies_fn)
+        me = find_me(gs, name)
         if not (me and me.get("played")): continue
         side = team_side(g, match)
-        res, score = game_result(g, side, me)
+        res, score = game_result(g, side, me, gs)
         out.append(dict(date=g["date"], opp=g["away"] if side == "home" else g["home"],
-                        ha="vs" if side == "home" else "@", result=res, score=score, stats=me.get("stats")))
+                        ha="vs" if side == "home" else "@", result=res, score=score, stats=credit(me.get("stats"), res)))
     return out
 
 def build_player(league, name, team, games, goalies_fn, match=None):
@@ -490,9 +516,9 @@ def build_player(league, name, team, games, goalies_fn, match=None):
             if me and (me["started"] or me["played"]):
                 if is_final(g["status"]):
                     status = "played"
-                    res, score = game_result(g, side, me)
-                    extra = dict(result=res, score=score, stats=me.get("stats"))
-                    detail = f'{ {"W":"Win","L":"Loss","T":"Tie"}.get(res, "Played") } {score or ""}: {opp}'.replace("  ", " ")
+                    res, score = game_result(g, side, me, gs)
+                    extra = dict(result=res, score=score, stats=credit(me.get("stats"), res))
+                    detail = f'{ {"W":"Win","L":"Loss","OTL":"OT loss","T":"Tie","ND":"No decision"}.get(res, "Played") } {score or ""}: {opp}'.replace("  ", " ")
                 else:
                     status, detail = "in_net", f'In net now: {g["away"]} {g["as_"]}, {g["home"]} {g["hs"]}'
                     extra = dict(stats=me.get("stats"))
@@ -528,6 +554,10 @@ def merge_alternates(players, alt_keys):
     for name in order:
         group = by_name[name]
         main = next((p for p in group if (p["league"], p["name"]) not in alt_keys), group[0])
+        # show the team he played for most recently (his current team); ties go to his main team
+        last = lambda p: max((r["date"] for r in p.get("recent") or []), default="")
+        latest = max(last(p) for p in group)
+        if latest and last(main) < latest: main = next(p for p in group if last(p) == latest)
         alts = [p for p in group if p is not main]
         if not alts: out.append(main); continue
         card = dict(main)
